@@ -143,6 +143,7 @@ class DiscreteSpace[T: Cell](ABC):
 
 
         """
+        self._validate_cell_removal(cell)
         neighbors = cell.neighborhood
 
         try:
@@ -156,6 +157,13 @@ class DiscreteSpace[T: Cell](ABC):
         for neighbor in neighbors.cells:
             neighbor.disconnect(cell)
             cell.disconnect(neighbor)
+
+    def _validate_cell_removal(self, cell: T) -> None:
+        """Ensure a cell belongs to this space and is empty before removal."""
+        if self._cells.get(cell.coordinate) is not cell:
+            raise CellMissingException(cell.coordinate)
+        if not cell.is_empty:
+            raise SpaceException("Cannot remove a cell that contains agents")
 
     def add_connection(self, cell1: T, cell2: T):
         """Add a connection between the two cells.

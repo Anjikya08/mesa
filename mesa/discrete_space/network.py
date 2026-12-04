@@ -161,6 +161,7 @@ class Network(DiscreteSpace[Cell]):
         cell is also disconnected from every predecessor that points to it.
         """
         if self.G.is_directed():
+            self._validate_cell_removal(cell)
             self._remove_cell_directed(cell)
         else:
             super().remove_cell(cell)

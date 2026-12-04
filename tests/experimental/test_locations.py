@@ -8,8 +8,14 @@ import numpy as np
 import pytest
 
 from mesa import Agent, Model
-from mesa.discrete_space import CellAgent, HexGrid, Network, OrthogonalMooreGrid
-from mesa.exceptions import CellFullException
+from mesa.discrete_space import (
+    CellAgent,
+    HexGrid,
+    Network,
+    OrthogonalMooreGrid,
+    VoronoiGrid,
+)
+from mesa.exceptions import CellFullException, SpaceException
 from mesa.experimental.continuous_space import ContinuousSpace, ContinuousSpaceAgent
 from mesa.experimental.locations import CellLocation, ContinuousLocation
 
@@ -76,6 +82,36 @@ def test_cell_location_moves_and_leaves(model):
     citizen.home = None
     assert citizen.home is None
     assert citizen not in model.ground[2, 2].agents
+
+
+def test_occupied_voronoi_cell_location_cannot_be_removed(model):
+    """Reject removal without detaching a CellLocation occupant."""
+    model.ground = VoronoiGrid([(0, 0), (2, 0), (0, 2)], random=model.random)
+    citizen = Citizen(model)
+    cell = model.ground[0]
+    citizen.home = cell
+    all_cells = model.ground.all_cells
+    connections = {other: dict(other.connections) for other in model.ground}
+    neighborhoods = {other: other.get_neighborhood() for other in model.ground}
+    kd_tree = model.ground._kdtree
+    kd_tree_cells = list(model.ground._kdtree_cells)
+    kd_tree_dirty = model.ground._kdtree_dirty
+
+    with pytest.raises(SpaceException, match="contains agents"):
+        model.ground.remove_cell(cell)
+
+    assert model.ground[0] is cell
+    assert model.ground.all_cells is all_cells
+    assert citizen.home is cell
+    assert cell.agents == [citizen]
+    assert citizen in model.ground.agents
+    assert {other: dict(other.connections) for other in model.ground} == connections
+    assert all(
+        other.get_neighborhood() is cached for other, cached in neighborhoods.items()
+    )
+    assert model.ground._kdtree is kd_tree
+    assert model.ground._kdtree_cells == kd_tree_cells
+    assert model.ground._kdtree_dirty is kd_tree_dirty
 
 
 def test_cell_location_full_cell_keeps_agent_in_place(model):

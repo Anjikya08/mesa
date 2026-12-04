@@ -547,6 +547,23 @@ def _connected_to(cell):
     return {c.coordinate for c in cell.connections.values()}
 
 
+def _make_dynamic_space(kind):
+    """Build a dynamic space for cell-removal tests."""
+    if kind == "directed":
+        return Network(
+            nx.DiGraph([(0, 1), (1, 2), (2, 0)]),
+            layout={0: (0, 0), 1: (1, 0), 2: (2, 0)},
+            random=random.Random(42),
+        )
+    if kind == "undirected":
+        return Network(
+            nx.Graph([(0, 1), (1, 2), (2, 0)]),
+            layout={0: (0, 0), 1: (1, 0), 2: (2, 0)},
+            random=random.Random(42),
+        )
+    return VoronoiGrid([(0, 0), (2, 0), (0, 2)], random=random.Random(42))
+
+
 def test_network_directed_remove_cell():
     """Removing a cell from a directed Network removes it everywhere.
 
@@ -579,6 +596,65 @@ def test_network_directed_remove_cell():
 
     with pytest.raises(CellMissingException):
         grid.remove_cell(Cell(5, random=random.Random(42)))
+
+
+@pytest.mark.parametrize("kind", ["directed", "undirected", "voronoi"])
+def test_remove_occupied_cell_is_rejected_without_mutation(kind):
+    """Reject occupied-cell removal before changing space state."""
+    space = _make_dynamic_space(kind)
+
+    model = Model(rng=42)
+    cell = next(iter(space._cells.values()))
+    mobile_agent = CellAgent(model)
+    mobile_agent.cell = cell
+    fixed_agent = FixedAgent(model)
+    fixed_agent.cell = cell
+
+    cells = dict(space._cells)
+    all_cells = space.all_cells
+    connections = {other: dict(other.connections) for other in space}
+    neighborhoods = {other: other.get_neighborhood() for other in space}
+    agents = list(cell.agents)
+    graph = space.G.copy() if isinstance(space, Network) else None
+    kd_tree = space._kdtree
+    kd_tree_cells = list(space._kdtree_cells)
+    kd_tree_dirty = space._kdtree_dirty
+
+    with pytest.raises(SpaceException, match="contains agents"):
+        space.remove_cell(cell)
+
+    assert space._cells == cells
+    assert space.all_cells is all_cells
+    assert {other: dict(other.connections) for other in space} == connections
+    assert all(
+        other.get_neighborhood() is cached for other, cached in neighborhoods.items()
+    )
+    assert cell.agents == agents == [mobile_agent, fixed_agent]
+    assert mobile_agent.cell is cell
+    assert fixed_agent.cell is cell
+    assert mobile_agent in model.agents and fixed_agent in model.agents
+    assert mobile_agent in space.agents and fixed_agent in space.agents
+    assert space._kdtree is kd_tree
+    assert space._kdtree_cells == kd_tree_cells
+    assert space._kdtree_dirty is kd_tree_dirty
+    if graph is not None:
+        assert nx.utils.graphs_equal(space.G, graph)
+
+
+@pytest.mark.parametrize("kind", ["directed", "undirected", "voronoi"])
+def test_remove_empty_cell_still_succeeds(kind):
+    """Empty cells can still be removed from dynamic spaces."""
+    space = _make_dynamic_space(kind)
+
+    cell = next(iter(space._cells.values()))
+    space.remove_cell(cell)
+
+    assert cell not in space._cells.values()
+    if isinstance(space, Network):
+        assert cell.coordinate not in space.G
+    assert cell not in space._kdtree_cells
+    with pytest.raises(CellMissingException):
+        space.remove_cell(cell)
 
 
 def test_network_directed_connections():
